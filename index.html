@@ -1,0 +1,1190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Solar System Explorer</title>
+<style>
+  /* =========================================================
+     ŠTÝLY — glassmorphism UI, tooltipy, info karty
+     ========================================================= */
+  :root {
+    --glass-bg: rgba(12, 16, 28, 0.55);
+    --glass-border: rgba(255, 255, 255, 0.12);
+    --accent: #7ab8ff;
+    --text: #e8eef7;
+    --text-dim: #93a1b8;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
+  body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; color: var(--text); }
+  canvas { display: block; }
+
+  .glass {
+    background: var(--glass-bg);
+    backdrop-filter: blur(14px) saturate(1.3);
+    -webkit-backdrop-filter: blur(14px) saturate(1.3);
+    border: 1px solid var(--glass-border);
+    border-radius: 14px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.45);
+  }
+
+  /* Hlavný ovládací panel */
+  #panel {
+    position: fixed; top: 16px; left: 16px; width: 268px;
+    padding: 14px 16px; z-index: 20;
+    transition: transform 0.35s cubic-bezier(.4,0,.2,1), opacity 0.35s;
+    max-height: calc(100vh - 32px); overflow-y: auto;
+  }
+  #panel.hidden { transform: translateX(-300px); opacity: 0; pointer-events: none; }
+  #panel::-webkit-scrollbar { width: 4px; }
+  #panel::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 2px; }
+
+  #panel h1 {
+    font-size: 15px; font-weight: 600; letter-spacing: 0.08em;
+    text-transform: uppercase; margin-bottom: 4px;
+    background: linear-gradient(90deg, #ffd27a, #7ab8ff);
+    -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  #simDate { font-size: 12px; color: var(--text-dim); margin-bottom: 12px; font-variant-numeric: tabular-nums; }
+
+  .ctl { margin-bottom: 11px; }
+  .ctl label {
+    display: flex; justify-content: space-between; font-size: 11px;
+    color: var(--text-dim); margin-bottom: 4px; letter-spacing: 0.04em;
+  }
+  .ctl label b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+  input[type=range] {
+    width: 100%; height: 4px; appearance: none; -webkit-appearance: none;
+    background: rgba(255,255,255,0.14); border-radius: 2px; outline: none; cursor: pointer;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 13px; height: 13px; border-radius: 50%;
+    background: var(--accent); box-shadow: 0 0 8px rgba(122,184,255,0.8); cursor: pointer;
+  }
+  input[type=range]::-moz-range-thumb {
+    width: 13px; height: 13px; border-radius: 50%; border: none;
+    background: var(--accent); box-shadow: 0 0 8px rgba(122,184,255,0.8); cursor: pointer;
+  }
+
+  .toggles { display: flex; gap: 14px; margin-bottom: 12px; }
+  .toggles label { font-size: 12px; display: flex; align-items: center; gap: 6px; cursor: pointer; color: var(--text-dim); }
+  .toggles input { accent-color: var(--accent); cursor: pointer; }
+
+  #planetList { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+  #planetList button {
+    display: flex; align-items: center; gap: 7px; padding: 6px 9px;
+    background: rgba(255,255,255,0.05); border: 1px solid transparent; border-radius: 8px;
+    color: var(--text); font-size: 12px; cursor: pointer; text-align: left;
+    transition: background 0.15s, border-color 0.15s; font-family: inherit;
+  }
+  #planetList button:hover { background: rgba(122,184,255,0.16); border-color: rgba(122,184,255,0.35); }
+  #planetList button .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+
+  #shortcuts { margin-top: 12px; font-size: 10px; color: var(--text-dim); line-height: 1.7; opacity: 0.8; }
+  #shortcuts kbd {
+    background: rgba(255,255,255,0.1); border-radius: 3px; padding: 0 4px;
+    font-family: inherit; font-size: 9px; border: 1px solid rgba(255,255,255,0.12);
+  }
+
+  /* Tlačidlo na skrytie / zobrazenie UI */
+  #uiToggle {
+    position: fixed; top: 16px; right: 16px; z-index: 30;
+    width: 38px; height: 38px; display: flex; align-items: center; justify-content: center;
+    cursor: pointer; font-size: 17px; color: var(--text); user-select: none;
+    transition: background 0.15s;
+  }
+  #uiToggle:hover { background: rgba(122,184,255,0.2); }
+
+  /* FPS počítadlo */
+  #fps {
+    position: fixed; top: 16px; right: 64px; z-index: 20;
+    padding: 9px 13px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-dim);
+  }
+  #fps b { color: var(--text); }
+
+  /* Tooltip pri hoveri nad planétou */
+  #tooltip {
+    position: fixed; z-index: 40; pointer-events: none; padding: 5px 11px;
+    font-size: 12px; font-weight: 600; letter-spacing: 0.04em;
+    display: none; white-space: nowrap;
+  }
+  #tooltip span { color: var(--text-dim); font-weight: 400; margin-left: 7px; font-size: 10px; }
+
+  /* Info karta po kliknutí */
+  #infoCard {
+    position: fixed; bottom: 18px; right: 18px; width: 290px; z-index: 25;
+    padding: 16px 18px; display: none;
+  }
+  #infoCard h2 { font-size: 18px; margin-bottom: 2px; }
+  #infoCard .subtitle { font-size: 11px; color: var(--accent); text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 10px; }
+  #infoCard .row { display: flex; justify-content: space-between; font-size: 12px; padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
+  #infoCard .row span:first-child { color: var(--text-dim); }
+  #infoCard .fact { margin-top: 10px; font-size: 12px; line-height: 1.55; color: var(--text-dim); font-style: italic; }
+  #infoCard .close {
+    position: absolute; top: 10px; right: 12px; cursor: pointer; color: var(--text-dim);
+    font-size: 16px; line-height: 1; transition: color 0.15s;
+  }
+  #infoCard .close:hover { color: var(--text); }
+
+  .uiHidden #panel, .uiHidden #fps, .uiHidden #infoCard { display: none !important; }
+
+  @media (max-width: 640px) {
+    #panel { width: 230px; }
+    #infoCard { width: calc(100vw - 36px); }
+  }
+</style>
+</head>
+<body>
+
+<!-- ===================== UI VRSTVA ===================== -->
+<div id="panel" class="glass">
+  <h1>Solar System Explorer</h1>
+  <div id="simDate">—</div>
+
+  <div class="ctl">
+    <label>Time speed <b id="speedVal">×1</b></label>
+    <input type="range" id="speedSlider" min="0" max="7" step="0.01" value="5">
+  </div>
+  <div class="ctl">
+    <label>Distance scale <b id="distVal">cinematic</b></label>
+    <input type="range" id="distSlider" min="0" max="1" step="0.01" value="0.72">
+  </div>
+  <div class="ctl">
+    <label>Planet size <b id="sizeVal">cinematic</b></label>
+    <input type="range" id="sizeSlider" min="0" max="1" step="0.01" value="0.62">
+  </div>
+
+  <div class="toggles">
+    <label><input type="checkbox" id="orbitsChk" checked> Orbits</label>
+    <label><input type="checkbox" id="labelsChk" checked> Labels</label>
+  </div>
+
+  <div id="planetList"></div>
+
+  <div id="shortcuts">
+    <kbd>1</kbd>–<kbd>9</kbd> fly to body &nbsp; <kbd>+</kbd>/<kbd>−</kbd> time speed<br>
+    <kbd>L</kbd> labels &nbsp; <kbd>O</kbd> orbits &nbsp; <kbd>H</kbd> hide UI &nbsp; <kbd>Esc</kbd> free camera<br>
+    Double-click a planet to fly to it.
+  </div>
+</div>
+
+<div id="uiToggle" class="glass" title="Hide / show UI (H)">◐</div>
+<div id="fps" class="glass"><b id="fpsVal">60</b> fps</div>
+<div id="tooltip" class="glass"></div>
+
+<div id="infoCard" class="glass">
+  <div class="close" id="infoClose">✕</div>
+  <h2 id="infoName"></h2>
+  <div class="subtitle" id="infoType"></div>
+  <div class="row"><span>Diameter</span><span id="infoDiam"></span></div>
+  <div class="row"><span>Orbital period</span><span id="infoPeriod"></span></div>
+  <div class="row"><span>Day length</span><span id="infoDay"></span></div>
+  <div class="row"><span>Axial tilt</span><span id="infoTilt"></span></div>
+  <div class="fact" id="infoFact"></div>
+</div>
+
+<!-- ===================== APLIKÁCIA ===================== -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+/* =========================================================
+   1. DÁTA — reálne orbitálne elementy (epocha J2000)
+   a   = veľká polos [AU]          e    = excentricita
+   inc = sklon dráhy [°]           L0   = stredná dĺžka [°]
+   peri= dĺžka perihélia [°]       node = dĺžka vzostupného uzla [°]
+   period = obežná doba [dni]      rotH = rotačná perióda [hod] (záporná = retrográdna)
+   tilt= sklon osi [°]             radiusKm = polomer [km]
+   ========================================================= */
+const BODIES_DATA = [
+  { name:'Mercury', a:0.38710, e:0.20563, inc:7.005,  L0:252.251, peri:77.456,  node:48.331,  period:87.969,   rotH:1407.6,   tilt:0.034,  radiusKm:2439.7, type:'rocky',
+    colA:0x9a8d80, colB:0x5d534b, colC:0x3a322c, atmo:0x000000, polar:0.0, listCol:'#a89a8c',
+    fact:'A year on Mercury lasts just 88 days — but thanks to its slow spin, a single solar day there takes 176 Earth days, twice as long as its year.' },
+  { name:'Venus',   a:0.72333, e:0.00677, inc:3.395,  L0:181.980, peri:131.533, node:76.680,  period:224.701,  rotH:-5832.5,  tilt:177.4,  radiusKm:6051.8, type:'rocky',
+    colA:0xe8c98a, colB:0xc99a55, colC:0xa87838, atmo:0xd9b26a, polar:0.0, listCol:'#e6c382',
+    fact:'Venus rotates backwards and so slowly that its day is longer than its year. Its surface, hidden under sulfuric clouds, is hot enough to melt lead.' },
+  { name:'Earth',   a:1.00000, e:0.01671, inc:0.000,  L0:100.464, peri:102.937, node:0.0,     period:365.256,  rotH:23.934,   tilt:23.44,  radiusKm:6371.0, type:'earth',
+    colA:0x2266aa, colB:0x3a7d3a, colC:0xffffff, atmo:0x6699ff, polar:0.0, listCol:'#5b9bd5',
+    fact:'The only known world with liquid-water oceans on its surface. From deep space, the brightest human signature is the glow of city lights on the night side.' },
+  { name:'Mars',    a:1.52368, e:0.09340, inc:1.850,  L0:355.453, peri:336.041, node:49.558,  period:686.980,  rotH:24.623,   tilt:25.19,  radiusKm:3389.5, type:'rocky',
+    colA:0xb5562e, colB:0x8a3c22, colC:0x5e2c1c, atmo:0xcc7755, polar:0.85, listCol:'#cf6a45',
+    fact:'Home to Olympus Mons, a volcano nearly three times the height of Everest, and Valles Marineris, a canyon that would stretch across the entire USA.' },
+  { name:'Jupiter', a:5.20260, e:0.04849, inc:1.305,  L0:34.396,  peri:14.728,  node:100.474, period:4332.59,  rotH:9.925,    tilt:3.13,   radiusKm:69911,  type:'gas',
+    colA:0xc8a878, colB:0x9a7250, colC:0xc4502a, atmo:0xbb9977, bandFreq:9.0, turb:0.9, spot:0.85, listCol:'#d2a679',
+    fact:'More than twice as massive as all other planets combined. Its Great Red Spot is a storm larger than Earth that has raged for at least 350 years.' },
+  { name:'Saturn',  a:9.55491, e:0.05551, inc:2.485,  L0:49.954,  peri:92.599,  node:113.666, period:10759.2,  rotH:10.656,   tilt:26.73,  radiusKm:58232,  type:'gas',
+    colA:0xe6d3a3, colB:0xb89c6a, colC:0xd9bf8a, atmo:0xd8c9a0, bandFreq:7.0, turb:0.5, spot:0.0, rings:true, listCol:'#e3cf9e',
+    fact:'Its magnificent rings are made of billions of ice chunks, yet average only about 10 meters thick. Saturn is so light it would float in a big enough bathtub.' },
+  { name:'Uranus',  a:19.2184, e:0.04686, inc:0.773,  L0:313.238, peri:170.954, node:74.017,  period:30688.5,  rotH:-17.24,   tilt:97.77,  radiusKm:25362,  type:'gas',
+    colA:0x9fd8d8, colB:0x6db3c2, colC:0xb8e8e8, atmo:0x8fd0d8, bandFreq:4.0, turb:0.25, spot:0.0, listCol:'#9bd4d6',
+    fact:'Uranus rolls around the Sun on its side — its axis is tilted 98°, likely the result of a cataclysmic collision long ago. Each pole gets 42 years of sunlight, then 42 of darkness.' },
+  { name:'Neptune', a:30.1104, e:0.00895, inc:1.770,  L0:304.880, peri:44.965,  node:131.784, period:60182.0,  rotH:16.11,    tilt:28.32,  radiusKm:24622,  type:'gas',
+    colA:0x3a5fd9, colB:0x2a45a8, colC:0x6a8fe8, atmo:0x4a6fe0, bandFreq:5.0, turb:0.55, spot:0.3, listCol:'#4a6fdd',
+    fact:'The windiest world we know: supersonic gusts reach 2,100 km/h. Discovered with mathematics before it was ever seen through a telescope.' },
+];
+const MOON_DATA = { name:'Moon', a:0.00257, e:0.0549, inc:5.145, L0:0, peri:318.15, node:125.08, period:27.3217, rotH:655.7, tilt:6.68, radiusKm:1737.4, type:'rocky',
+  parent:'Earth', colA:0xb8b4ac, colB:0x6e6a63, colC:0x4a4742, atmo:0x000000, polar:0.0, listCol:'#b0aca4',
+  fact:'The Moon drifts away from Earth by about 3.8 cm every year — roughly the speed your fingernails grow. It always shows us the same face.' };
+const SUN_DATA = { name:'Sun', radiusKm:696340, rotH:609.12, tilt:7.25, period:0, listCol:'#ffc55c',
+  fact:'The Sun holds 99.86 % of the Solar System’s mass and fuses about 600 million tonnes of hydrogen every second. Its light takes 8 minutes to reach Earth.' };
+
+const J2000_MS = Date.UTC(2000, 0, 1, 12, 0, 0);   // epocha J2000
+const DEG = Math.PI / 180;
+const IS_MOBILE = ('ontouchstart' in window) && Math.min(innerWidth, innerHeight) < 800;
+const ASTEROID_COUNT = IS_MOBILE ? 500 : 2400;
+
+/* Globálne škálovacie parametre (riadené slidermi)
+   distMix: 0 = realistická lineárna mierka, 1 = silne komprimovaná (kinematická)
+   sizeMix: 0 = malé (realistickejšie), 1 = veľké (kinematické)                     */
+const scaleState = { distMix: 0.72, sizeMix: 0.62 };
+const DIST_BASE_REAL = 22, DIST_BASE_CINE = 42;
+
+// Vzdialenosť v AU -> polomer v scéne (logaritmická kompresia podľa exponentu)
+function distExp()  { return THREE.MathUtils.lerp(1.0, 0.45, scaleState.distMix); }
+function distBase() { return THREE.MathUtils.lerp(DIST_BASE_REAL, DIST_BASE_CINE, scaleState.distMix); }
+function sceneDist(rAU) { return distBase() * Math.pow(rAU, distExp()); }
+// Polomer telesa v scéne (vzhľadom na Zem)
+function bodyRadius(radiusKm) {
+  const rel = radiusKm / 6371;
+  const exp = THREE.MathUtils.lerp(1.0, 0.5, scaleState.sizeMix);
+  const fac = THREE.MathUtils.lerp(0.45, 1.7, scaleState.sizeMix);
+  return fac * Math.pow(rel, exp);
+}
+function sunRadius() { return 3.0 + scaleState.sizeMix * 6.0; }
+
+/* =========================================================
+   2. SHADERY — procedurálne materiály (simplexný šum + fbm)
+   ========================================================= */
+const GLSL_NOISE = /* glsl */`
+vec3 mod289(vec3 x){ return x - floor(x * (1.0/289.0)) * 289.0; }
+vec4 mod289(vec4 x){ return x - floor(x * (1.0/289.0)) * 289.0; }
+vec4 permute(vec4 x){ return mod289(((x*34.0)+1.0)*x); }
+vec4 taylorInvSqrt(vec4 r){ return 1.79284291400159 - 0.85373472095314 * r; }
+float snoise(vec3 v){
+  const vec2 C = vec2(1.0/6.0, 1.0/3.0);
+  const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);
+  vec3 i  = floor(v + dot(v, C.yyy));
+  vec3 x0 = v - i + dot(i, C.xxx);
+  vec3 g  = step(x0.yzx, x0.xyz);
+  vec3 l  = 1.0 - g;
+  vec3 i1 = min(g.xyz, l.zxy);
+  vec3 i2 = max(g.xyz, l.zxy);
+  vec3 x1 = x0 - i1 + C.xxx;
+  vec3 x2 = x0 - i2 + C.yyy;
+  vec3 x3 = x0 - D.yyy;
+  i = mod289(i);
+  vec4 p = permute(permute(permute(
+            i.z + vec4(0.0, i1.z, i2.z, 1.0))
+          + i.y + vec4(0.0, i1.y, i2.y, 1.0))
+          + i.x + vec4(0.0, i1.x, i2.x, 1.0));
+  float n_ = 0.142857142857;
+  vec3 ns = n_ * D.wyz - D.xzx;
+  vec4 j = p - 49.0 * floor(p * ns.z * ns.z);
+  vec4 x_ = floor(j * ns.z);
+  vec4 y_ = floor(j - 7.0 * x_);
+  vec4 x = x_ * ns.x + ns.yyyy;
+  vec4 y = y_ * ns.x + ns.yyyy;
+  vec4 h = 1.0 - abs(x) - abs(y);
+  vec4 b0 = vec4(x.xy, y.xy);
+  vec4 b1 = vec4(x.zw, y.zw);
+  vec4 s0 = floor(b0) * 2.0 + 1.0;
+  vec4 s1 = floor(b1) * 2.0 + 1.0;
+  vec4 sh = -step(h, vec4(0.0));
+  vec4 a0 = b0.xzyw + s0.xzyw * sh.xxyy;
+  vec4 a1 = b1.xzyw + s1.xzyw * sh.zzww;
+  vec3 p0 = vec3(a0.xy, h.x);
+  vec3 p1 = vec3(a0.zw, h.y);
+  vec3 p2 = vec3(a1.xy, h.z);
+  vec3 p3 = vec3(a1.zw, h.w);
+  vec4 norm = taylorInvSqrt(vec4(dot(p0,p0), dot(p1,p1), dot(p2,p2), dot(p3,p3)));
+  p0 *= norm.x; p1 *= norm.y; p2 *= norm.z; p3 *= norm.w;
+  vec4 m = max(0.6 - vec4(dot(x0,x0), dot(x1,x1), dot(x2,x2), dot(x3,x3)), 0.0);
+  m = m * m;
+  return 42.0 * dot(m*m, vec4(dot(p0,x0), dot(p1,x1), dot(p2,x2), dot(p3,x3)));
+}
+float fbm(vec3 p){
+  float f = 0.0, amp = 0.5;
+  for (int i = 0; i < 5; i++) { f += amp * snoise(p); p *= 2.03; amp *= 0.5; }
+  return f;
+}`;
+
+// Spoločný vertex shader pre planéty aj Slnko
+const PLANET_VERT = /* glsl */`
+varying vec3 vPosObj;
+varying vec3 vNormalW;
+varying vec3 vPosW;
+void main() {
+  vPosObj = position;
+  vNormalW = normalize(mat3(modelMatrix) * normal);
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vPosW = wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}`;
+
+// Fragment shader planét — typ povrchu volený cez #define
+const PLANET_FRAG = /* glsl */`
+uniform vec3 uSunPos;
+uniform float uTime, uHi, uNoiseScale, uSeed, uBandFreq, uTurb, uSpotAmt, uPolarAmt;
+uniform vec3 uColA, uColB, uColC, uAtmo;
+varying vec3 vPosObj;
+varying vec3 vNormalW;
+varying vec3 vPosW;
+${GLSL_NOISE}
+void main() {
+  vec3 N = normalize(vNormalW);
+  vec3 sunDir = normalize(uSunPos - vPosW);
+  vec3 viewDir = normalize(cameraPosition - vPosW);
+  float ndl = dot(N, sunDir);
+  float day = smoothstep(-0.12, 0.25, ndl);     // mäkký terminátor deň/noc
+  float diff = max(ndl, 0.0);
+  vec3 pn = normalize(vPosObj);
+  vec3 p = pn * uNoiseScale + vec3(uSeed);
+  vec3 surf = vec3(0.5);
+  float nightGlow = 0.0;
+
+#ifdef TYPE_ROCKY
+  // Kamenný povrch — dve vrstvy šumu + detail + voliteľné polárne čiapky
+  float n1 = fbm(p);
+  float n2 = fbm(p * 3.1 + 7.7);
+  surf = mix(uColA, uColB, smoothstep(-0.45, 0.55, n1));
+  surf = mix(surf, uColC, smoothstep(0.25, 0.75, n2) * 0.45);
+  surf *= 0.82 + 0.36 * (fbm(p * 7.0) * 0.5 + 0.5);
+  if (uPolarAmt > 0.0) {
+    float cap = smoothstep(0.78, 0.9, abs(pn.y) + n2 * 0.07);
+    surf = mix(surf, vec3(0.93, 0.94, 0.96), cap * uPolarAmt);
+  }
+#endif
+
+#ifdef TYPE_GAS
+  // Plynový obor — pásy podľa zemepisnej šírky s turbulentnou deformáciou
+  float warp = fbm(p * 0.9 + vec3(0.0, uTime * 0.004, 0.0)) * uTurb;
+  float lat = pn.y * uBandFreq + warp;
+  float b1 = fbm(vec3(lat, uSeed, 0.0)) * 0.5 + 0.5;
+  float b2 = sin(lat * 3.6 + fbm(p * 2.2) * 2.2) * 0.5 + 0.5;
+  surf = mix(uColA, uColB, b1);
+  surf = mix(surf, uColC * 1.05, b2 * 0.3);
+  surf *= 0.9 + 0.2 * fbm(p * 5.0 + lat);
+  if (uSpotAmt > 0.0) {
+    // Veľká škvrna (Jupiter / Neptún)
+    vec2 sc = vec2(atan(pn.z, pn.x) / 3.14159, pn.y);
+    float spot = 1.0 - smoothstep(0.0, 0.17, length((sc - vec2(0.35, -0.3)) * vec2(1.0, 2.6)));
+    surf = mix(surf, uColC * 1.25, spot * uSpotAmt);
+  }
+#endif
+
+#ifdef TYPE_EARTH
+  // Zem — oceán/kontinenty/sneh + oblaky + nočné svetlá miest
+  float cont = fbm(p) + 0.45 * fbm(p * 2.7 + 3.1);
+  float land = smoothstep(0.04, 0.14, cont);
+  vec3 ocean = mix(vec3(0.012, 0.07, 0.20), vec3(0.02, 0.17, 0.38), smoothstep(-0.6, 0.1, cont));
+  vec3 landCol = mix(vec3(0.06, 0.30, 0.09), vec3(0.46, 0.38, 0.22), smoothstep(0.1, 0.6, fbm(p * 4.0 + 9.3)));
+  landCol = mix(landCol, vec3(0.95), smoothstep(0.6, 0.78, abs(pn.y) + fbm(p * 5.0) * 0.12));
+  surf = mix(ocean, landCol, land);
+  float cl = smoothstep(0.16, 0.55, fbm(p * 3.0 + vec3(uTime * 0.006, 0.0, uTime * 0.003) + 31.7));
+  surf = mix(surf, vec3(1.0), cl * 0.75);
+  float spec = pow(max(dot(reflect(-sunDir, N), viewDir), 0.0), 48.0) * (1.0 - land) * (1.0 - cl);
+  surf += vec3(0.5, 0.45, 0.35) * spec;
+  nightGlow = smoothstep(0.5, 0.78, fbm(p * 9.0 + 5.1) * 0.5 + 0.5 + cont * 0.2) * land * (1.0 - cl);
+#endif
+
+  vec3 col = surf * (diff * 1.3 + 0.012);
+  // nočné svetlá presvitajú len na tmavej strane
+  col += vec3(1.0, 0.82, 0.5) * nightGlow * (1.0 - day) * 0.9;
+  // jemná atmosféra na osvetlenej hrane
+  float fres = pow(1.0 - clamp(dot(N, viewDir), 0.0, 1.0), 2.6);
+  col += uAtmo * fres * (day * 0.85 + 0.05);
+  // zvýraznenie pri hoveri
+  col += vec3(0.45, 0.7, 1.0) * uHi * (fres * 1.4 + 0.12);
+  gl_FragColor = vec4(col, 1.0);
+}`;
+
+// Slnko — animovaný turbulentný emisívny shader
+const SUN_FRAG = /* glsl */`
+uniform float uTime, uHi;
+varying vec3 vPosObj;
+varying vec3 vNormalW;
+varying vec3 vPosW;
+${GLSL_NOISE}
+void main() {
+  vec3 N = normalize(vNormalW);
+  vec3 viewDir = normalize(cameraPosition - vPosW);
+  vec3 p = normalize(vPosObj) * 3.2;
+  float n1 = fbm(p + vec3(uTime * 0.045, uTime * 0.02, 0.0));
+  float n2 = fbm(p * 3.5 - vec3(0.0, uTime * 0.09, uTime * 0.03));
+  float t = clamp(n1 * 0.65 + n2 * 0.45 + 0.5, 0.0, 1.0);
+  vec3 col = mix(vec3(0.95, 0.32, 0.02), vec3(1.0, 0.85, 0.35), t);
+  col += vec3(1.0, 0.55, 0.12) * pow(t, 3.0) * 1.4;
+  // tmavšie "slnečné škvrny"
+  float spots = smoothstep(0.42, 0.25, n2 * 0.5 + 0.5);
+  col *= 1.0 - spots * 0.55;
+  // žiariaci okraj (korónový dojem)
+  float rim = pow(1.0 - clamp(dot(N, viewDir), 0.0, 1.0), 2.0);
+  col += vec3(1.0, 0.5, 0.12) * rim * 1.1;
+  gl_FragColor = vec4(col * 2.3, 1.0);
+}`;
+
+// Saturnove prstence — procedurálne pásy + Cassiniho medzera
+const RING_VERT = /* glsl */`
+varying vec2 vXY;
+varying vec3 vNormalW;
+varying vec3 vPosW;
+void main() {
+  vXY = position.xy;
+  vNormalW = normalize(mat3(modelMatrix) * normal);
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vPosW = wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}`;
+const RING_FRAG = /* glsl */`
+uniform vec3 uSunPos;
+uniform float uInner, uOuter;
+varying vec2 vXY;
+varying vec3 vNormalW;
+varying vec3 vPosW;
+${GLSL_NOISE}
+void main() {
+  float r = length(vXY);
+  float t = clamp((r - uInner) / (uOuter - uInner), 0.0, 1.0);
+  // radiálne pásy z 1D šumu
+  float bands = fbm(vec3(t * 26.0, 0.0, 4.7)) * 0.5 + 0.5;
+  float fine  = fbm(vec3(t * 90.0, 1.0, 9.2)) * 0.5 + 0.5;
+  float alpha = smoothstep(0.0, 0.07, t) * smoothstep(1.0, 0.92, t);
+  // Cassiniho medzera
+  alpha *= 1.0 - smoothstep(0.60, 0.64, t) * (1.0 - smoothstep(0.68, 0.72, t)) * 0.92;
+  alpha *= 0.22 + bands * 0.62 + fine * 0.25;
+  vec3 col = mix(vec3(0.42, 0.37, 0.30), vec3(0.88, 0.81, 0.68), bands * 0.7 + fine * 0.3);
+  // osvetlenie — prstence prepúšťajú svetlo, preto abs()
+  vec3 sunDir = normalize(uSunPos - vPosW);
+  float light = abs(dot(normalize(vNormalW), sunDir)) * 0.9 + 0.08;
+  gl_FragColor = vec4(col * light, alpha);
+}`;
+
+// Hviezdne pole — bodový shader s mäkkými okrúhlymi bodmi
+const STAR_VERT = /* glsl */`
+attribute float aSize;
+attribute vec3 aColor;
+varying vec3 vColor;
+void main() {
+  vColor = aColor;
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  gl_PointSize = aSize;
+  gl_Position = projectionMatrix * mv;
+}`;
+const STAR_FRAG = /* glsl */`
+varying vec3 vColor;
+void main() {
+  float d = length(gl_PointCoord - 0.5);
+  float a = smoothstep(0.5, 0.08, d);
+  gl_FragColor = vec4(vColor, a);
+}`;
+
+// Vinetácia + filmové zrno (posledný post-processing krok)
+const GrainVignetteShader = {
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 } },
+  vertexShader: /* glsl */`
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tDiffuse;
+    uniform float uTime;
+    varying vec2 vUv;
+    float rand(vec2 co) { return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main() {
+      vec4 col = texture2D(tDiffuse, vUv);
+      float vig = smoothstep(1.05, 0.35, length(vUv - 0.5) * 1.18);
+      col.rgb *= 0.25 + 0.75 * vig;
+      col.rgb += (rand(vUv * (1.0 + fract(uTime))) - 0.5) * 0.035;
+      gl_FragColor = col;
+    }`
+};
+
+/* =========================================================
+   3. SCÉNA — renderer, kamera, svetlá, post-processing
+   ========================================================= */
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));     // strop DPR = 2
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 30000);
+camera.position.set(-60, 70, 210);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.minDistance = 1.5;
+controls.maxDistance = 8000;
+
+// Slnko je jediný zdroj svetla + veľmi slabé ambientné
+const sunLight = new THREE.PointLight(0xfff2e0, 2.4, 0, 0);
+scene.add(sunLight);
+scene.add(new THREE.AmbientLight(0x334466, 0.06));
+
+// Post-processing: bloom + vinetácia/zrno
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.75, 0.55, 0.62);
+composer.addPass(bloomPass);
+composer.addPass(new OutputPass());
+const grainPass = new ShaderPass(GrainVignetteShader);
+composer.addPass(grainPass);
+
+/* =========================================================
+   4. HVIEZDNE POLE — procedurálne hviezdy + pás Mliečnej cesty
+   ========================================================= */
+function createStarfield() {
+  const STAR_R = 11000;
+  const nField = IS_MOBILE ? 3000 : 6000;
+  const nMilky = IS_MOBILE ? 2500 : 5000;
+  const n = nField + nMilky;
+  const pos = new Float32Array(n * 3);
+  const col = new Float32Array(n * 3);
+  const size = new Float32Array(n);
+  const v = new THREE.Vector3();
+  const milkyTilt = new THREE.Quaternion().setFromEuler(new THREE.Euler(1.05, 0.0, 0.45));
+  for (let i = 0; i < n; i++) {
+    const milky = i >= nField;
+    if (milky) {
+      // pás Mliečnej cesty — gaussovský rozptyl okolo hlavnej kružnice
+      const ang = Math.random() * Math.PI * 2;
+      let lat = (Math.random() + Math.random() + Math.random() + Math.random() - 2) * 0.16;
+      v.set(Math.cos(ang) * Math.cos(lat), Math.sin(lat), Math.sin(ang) * Math.cos(lat));
+      v.applyQuaternion(milkyTilt);
+    } else {
+      // rovnomerné rozloženie na sfére
+      const u = Math.random() * 2 - 1, ph = Math.random() * Math.PI * 2;
+      const s = Math.sqrt(1 - u * u);
+      v.set(s * Math.cos(ph), u, s * Math.sin(ph));
+    }
+    v.multiplyScalar(STAR_R * (0.9 + Math.random() * 0.1));
+    pos.set([v.x, v.y, v.z], i * 3);
+    // farebná teplota hviezd: modrobiela až oranžová
+    const temp = Math.random();
+    const bright = milky ? (0.12 + Math.random() * 0.3) : (0.25 + Math.pow(Math.random(), 2.5) * 0.95);
+    col.set([
+      bright * (0.75 + temp * 0.25),
+      bright * (0.78 + temp * 0.16),
+      bright * (1.0 - temp * 0.28)
+    ], i * 3);
+    size[i] = (milky ? 1.0 : 1.2) + Math.pow(Math.random(), 3) * 2.6;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
+  g.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
+  const m = new THREE.ShaderMaterial({
+    vertexShader: STAR_VERT, fragmentShader: STAR_FRAG,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
+  });
+  const pts = new THREE.Points(g, m);
+  pts.frustumCulled = false;
+  scene.add(pts);
+}
+createStarfield();
+
+/* =========================================================
+   5. TELESÁ — Slnko, planéty, Mesiac, prstence, orbity, popisky
+   ========================================================= */
+const bodies = [];            // všetky telesá vrátane Slnka
+const bodyByName = {};
+const pickMeshes = [];        // meshe pre raycasting
+
+// Sprite textúra pre žiaru Slnka (radiálny gradient z canvasu)
+function makeGlowTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const ctx = c.getContext('2d');
+  const grd = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+  grd.addColorStop(0.0, 'rgba(255,235,190,1)');
+  grd.addColorStop(0.18, 'rgba(255,190,90,0.55)');
+  grd.addColorStop(0.45, 'rgba(255,130,40,0.16)');
+  grd.addColorStop(1.0, 'rgba(255,100,20,0)');
+  ctx.fillStyle = grd;
+  ctx.fillRect(0, 0, 256, 256);
+  return new THREE.CanvasTexture(c);
+}
+
+// Popisok telesa ako billboard sprite z canvasu
+function makeLabel(text) {
+  const c = document.createElement('canvas');
+  c.width = 360; c.height = 90;
+  const ctx = c.getContext('2d');
+  ctx.font = '600 40px "Segoe UI", system-ui, sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(0,0,0,0.9)'; ctx.shadowBlur = 12;
+  ctx.fillStyle = 'rgba(232,238,247,0.95)';
+  ctx.fillText(text, 180, 48);
+  const tex = new THREE.CanvasTexture(c);
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false });
+  const spr = new THREE.Sprite(mat);
+  spr.renderOrder = 20;
+  spr.center.set(0.5, -0.25);
+  return spr;
+}
+
+function hexToVec(hex) { return new THREE.Color(hex); }
+
+// Vytvorenie materiálu planéty podľa typu povrchu
+function createPlanetMaterial(d, seed) {
+  const defines = {};
+  if (d.type === 'rocky') defines.TYPE_ROCKY = '';
+  if (d.type === 'gas')   defines.TYPE_GAS = '';
+  if (d.type === 'earth') defines.TYPE_EARTH = '';
+  return new THREE.ShaderMaterial({
+    defines,
+    vertexShader: PLANET_VERT,
+    fragmentShader: PLANET_FRAG,
+    uniforms: {
+      uSunPos:     { value: new THREE.Vector3() },
+      uTime:       { value: 0 },
+      uHi:         { value: 0 },
+      uNoiseScale: { value: d.type === 'gas' ? 2.0 : 3.0 },
+      uSeed:       { value: seed },
+      uBandFreq:   { value: d.bandFreq || 6.0 },
+      uTurb:       { value: d.turb || 0.5 },
+      uSpotAmt:    { value: d.spot || 0.0 },
+      uPolarAmt:   { value: d.polar || 0.0 },
+      uColA:       { value: hexToVec(d.colA) },
+      uColB:       { value: hexToVec(d.colB) },
+      uColC:       { value: hexToVec(d.colC) },
+      uAtmo:       { value: hexToVec(d.atmo || 0x000000) }
+    }
+  });
+}
+
+// Spoločná konštrukcia telesa: kotva -> sklon osi -> rotácia -> mesh
+function buildBody(d, seed) {
+  const anchor = new THREE.Group();          // pozícia na orbite
+  const tiltG = new THREE.Group();           // sklon rotačnej osi
+  tiltG.rotation.z = -(d.tilt || 0) * DEG;
+  const spinG = new THREE.Group();           // denná rotácia
+  anchor.add(tiltG); tiltG.add(spinG);
+
+  const segs = IS_MOBILE ? [48, 32] : [72, 48];
+  const geo = new THREE.SphereGeometry(1, segs[0], segs[1]);
+  const isSun = d === SUN_DATA;
+  const mat = isSun
+    ? new THREE.ShaderMaterial({ vertexShader: PLANET_VERT, fragmentShader: SUN_FRAG,
+        uniforms: { uTime: { value: 0 }, uHi: { value: 0 } } })
+    : createPlanetMaterial(d, seed);
+  const mesh = new THREE.Mesh(geo, mat);
+  spinG.add(mesh);
+
+  const label = makeLabel(d.name);
+  anchor.add(label);
+  scene.add(anchor);
+
+  const body = { data: d, anchor, tiltG, spinG, mesh, mat, label, radius: 1, ringMesh: null, orbitLine: null, isSun };
+  mesh.userData.body = body;
+  pickMeshes.push(mesh);
+  bodies.push(body);
+  bodyByName[d.name] = body;
+  return body;
+}
+
+// --- Slnko ---
+const sun = buildBody(SUN_DATA, 0);
+const glowTex = makeGlowTexture();
+const sunGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+  map: glowTex, color: 0xffc878, transparent: true, opacity: 0.85,
+  blending: THREE.AdditiveBlending, depthWrite: false
+}));
+sunGlow.renderOrder = 5;
+sun.anchor.add(sunGlow);
+
+// --- Planéty + Mesiac ---
+BODIES_DATA.forEach((d, i) => buildBody(d, i * 13.7 + 3.1));
+const moonBody = buildBody(MOON_DATA, 77.7);
+
+// --- Saturnove prstence ---
+const RING_IN = 1.35, RING_OUT = 2.45;
+{
+  const saturn = bodyByName['Saturn'];
+  const ringGeo = new THREE.RingGeometry(RING_IN, RING_OUT, 160, 1);
+  const ringMat = new THREE.ShaderMaterial({
+    vertexShader: RING_VERT, fragmentShader: RING_FRAG,
+    uniforms: { uSunPos: { value: new THREE.Vector3() }, uInner: { value: RING_IN }, uOuter: { value: RING_OUT } },
+    transparent: true, side: THREE.DoubleSide, depthWrite: false
+  });
+  const ring = new THREE.Mesh(ringGeo, ringMat);
+  ring.rotation.x = -Math.PI / 2;            // do roviny rovníka
+  ring.renderOrder = 2;
+  saturn.tiltG.add(ring);
+  saturn.ringMesh = ring;
+}
+
+/* =========================================================
+   6. KEPLEROVA MECHANIKA — polohy telies + orbitálne čiary
+   ========================================================= */
+// Riešenie Keplerovej rovnice M = E - e·sin(E) Newtonovou metódou
+function solveKepler(M, e) {
+  let E = M;
+  for (let i = 0; i < 6; i++) E -= (E - e * Math.sin(E) - M) / (1 - e * Math.cos(E));
+  return E;
+}
+
+// Poloha v ekliptike [AU] pre danú excentrickú anomáliu E
+const _m1 = new THREE.Matrix4(), _m2 = new THREE.Matrix4();
+function eclipticPos(d, E, out) {
+  const xp = d.a * (Math.cos(E) - d.e);
+  const yp = d.a * Math.sqrt(1 - d.e * d.e) * Math.sin(E);
+  out.set(xp, yp, 0);
+  // transformácia: argument perihélia -> sklon -> vzostupný uzol
+  const w = (d.peri - d.node) * DEG;
+  _m1.makeRotationZ(d.node * DEG)
+     .multiply(_m2.makeRotationX(d.inc * DEG))
+     .multiply(new THREE.Matrix4().makeRotationZ(w));
+  out.applyMatrix4(_m1);
+  // ekliptika (z hore) -> scéna three.js (y hore)
+  out.set(out.x, out.z, -out.y);
+  return out;
+}
+
+// Kompresia vzdialenosti: smer sa zachová, polomer sa preškáluje
+function compress(vAU, out) {
+  const r = vAU.length();
+  if (r < 1e-9) return out.set(0, 0, 0);
+  return out.copy(vAU).multiplyScalar(sceneDist(r) / r);
+}
+
+const _vAU = new THREE.Vector3(), _vTmp = new THREE.Vector3();
+// Poloha telesa v scéne pre daný čas (dni od J2000)
+function bodyScenePos(body, days, out) {
+  const d = body.data;
+  if (body.isSun) return out.set(0, 0, 0);
+  const M = ((d.L0 - d.peri) * DEG + 2 * Math.PI * days / d.period) % (2 * Math.PI);
+  eclipticPos(d, solveKepler(M, d.e), _vAU);
+  compress(_vAU, out);
+  if (d.parent) {
+    // Mesiac: poloha relatívne k Zemi, s minimálnym odstupom od povrchu
+    const parent = bodyByName[d.parent];
+    const minD = (parent.radius + body.radius) * 2.1;
+    if (out.length() < minD) out.setLength(minD);
+    out.add(parent.anchor.position);
+  }
+  return out;
+}
+
+// Orbitálne čiary — jemne žiariace elipsy, priehľadnosť závislá od kamery
+const orbitGroup = new THREE.Group();
+scene.add(orbitGroup);
+const moonOrbitFollower = new THREE.Group();   // skupina sledujúca Zem (pre orbitu Mesiaca)
+orbitGroup.add(moonOrbitFollower);
+
+function buildOrbitLine(body) {
+  const d = body.data;
+  if (body.isSun) return;
+  const N = 256;
+  const posArr = new Float32Array((N + 1) * 3);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+  const mat = new THREE.LineBasicMaterial({
+    color: d.parent ? 0x88aacc : 0x6688bb, transparent: true, opacity: 0.3,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  });
+  const line = new THREE.Line(geo, mat);
+  line.frustumCulled = false;
+  body.orbitLine = line;
+  (d.parent ? moonOrbitFollower : orbitGroup).add(line);
+}
+bodies.forEach(buildOrbitLine);
+
+// Prepočet geometrie orbít (po zmene mierky)
+function refreshOrbitGeometry() {
+  const N = 256;
+  bodies.forEach(body => {
+    if (!body.orbitLine) return;
+    const d = body.data;
+    const arr = body.orbitLine.geometry.attributes.position.array;
+    for (let i = 0; i <= N; i++) {
+      const E = (i / N) * Math.PI * 2;
+      eclipticPos(d, E, _vAU);
+      compress(_vAU, _vTmp);
+      if (d.parent) {
+        const parent = bodyByName[d.parent];
+        const minD = (parent.radius + body.radius) * 2.1;
+        if (_vTmp.length() < minD) _vTmp.setLength(minD);
+      }
+      arr[i * 3] = _vTmp.x; arr[i * 3 + 1] = _vTmp.y; arr[i * 3 + 2] = _vTmp.z;
+    }
+    body.orbitLine.geometry.attributes.position.needsUpdate = true;
+  });
+}
+
+// Aktualizácia polomerov telies (po zmene mierky veľkosti)
+function refreshBodySizes() {
+  bodies.forEach(body => {
+    body.radius = body.isSun ? sunRadius() : bodyRadius(body.data.radiusKm);
+    body.mesh.scale.setScalar(body.radius);
+    if (body.ringMesh) body.ringMesh.scale.setScalar(body.radius);
+  });
+  sunGlow.scale.setScalar(sun.radius * 9);
+}
+refreshBodySizes();
+refreshOrbitGeometry();
+
+/* =========================================================
+   7. PÁS ASTEROIDOV — instancované kamene medzi Marsom a Jupiterom
+   ========================================================= */
+const asteroids = (() => {
+  const geo = new THREE.IcosahedronGeometry(1, 0);
+  const mat = new THREE.MeshStandardMaterial({ color: 0x9a8d7c, roughness: 0.95, metalness: 0.05 });
+  const mesh = new THREE.InstancedMesh(geo, mat, ASTEROID_COUNT);
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  // veľká hranica pre korektné frustum culling (pás sa hýbe, ale stred ostáva)
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 4000);
+  const items = [];
+  for (let i = 0; i < ASTEROID_COUNT; i++) {
+    const a = 2.1 + Math.random() * 1.25;                      // veľká polos [AU]
+    items.push({
+      a,
+      e: Math.random() * 0.12,
+      ang0: Math.random() * Math.PI * 2,
+      n: 2 * Math.PI / (365.25 * Math.pow(a, 1.5)),            // stredný pohyb [rad/deň]
+      yAmp: (Math.random() - 0.5) * 0.14,                      // sklon ako relatívna výchylka
+      yPhase: Math.random() * Math.PI * 2,
+      scale: 0.03 + Math.pow(Math.random(), 2.2) * 0.16,
+      quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(
+        Math.random() * Math.PI * 2, Math.random() * Math.PI * 2, Math.random() * Math.PI * 2))
+    });
+  }
+  scene.add(mesh);
+  return { mesh, items };
+})();
+
+const _astMat = new THREE.Matrix4(), _astPos = new THREE.Vector3(), _astScale = new THREE.Vector3();
+function updateAsteroids(days) {
+  const base = distBase(), exp = distExp(), sizeF = THREE.MathUtils.lerp(0.5, 1.4, scaleState.sizeMix);
+  const items = asteroids.items;
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    const ang = it.ang0 + it.n * days;
+    const rAU = it.a * (1 - it.e * Math.cos(ang));
+    const r = base * Math.pow(rAU, exp);
+    _astPos.set(Math.cos(ang) * r, Math.sin(ang * 2 + it.yPhase) * it.yAmp * r * 0.5, Math.sin(ang) * r);
+    _astScale.setScalar(it.scale * sizeF);
+    _astMat.compose(_astPos, it.quat, _astScale);
+    asteroids.mesh.setMatrixAt(i, _astMat);
+  }
+  asteroids.mesh.instanceMatrix.needsUpdate = true;
+}
+
+/* =========================================================
+   8. KAMERA — plynulý prelet k telesu + sledovanie cieľa
+   ========================================================= */
+const camState = {
+  focus: null,                 // sledované teleso (null = voľná kamera)
+  flying: false,               // prebieha animovaný prelet
+  flyT: 0, flyDur: 1.9,
+  fromPos: new THREE.Vector3(), fromTarget: new THREE.Vector3(),
+  offsetDir: new THREE.Vector3()
+};
+function easeInOutCubic(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+
+function flyTo(body) {
+  camState.focus = body;
+  camState.flying = true;
+  camState.flyT = 0;
+  camState.fromPos.copy(camera.position);
+  camState.fromTarget.copy(controls.target);
+  // smer príletu: zachová aktuálny smer pohľadu, mierne zhora
+  camState.offsetDir.copy(camera.position).sub(body.anchor.position);
+  if (camState.offsetDir.lengthSq() < 1e-6) camState.offsetDir.set(1, 0.4, 1);
+  camState.offsetDir.normalize();
+  camState.offsetDir.y = Math.max(camState.offsetDir.y, 0.25);
+  camState.offsetDir.normalize();
+  showInfoCard(body);
+}
+function clearFocus() {
+  camState.focus = null;
+  camState.flying = false;
+}
+
+const _followPrev = new THREE.Vector3();
+function updateCamera(dt) {
+  const focus = camState.focus;
+  if (!focus) { controls.update(); return; }
+  const targetPos = focus.anchor.position;
+  if (camState.flying) {
+    camState.flyT += dt / camState.flyDur;
+    const t = easeInOutCubic(Math.min(camState.flyT, 1));
+    const viewDist = Math.max(focus.radius * 4.6, focus.radius + 2.2);
+    _vTmp.copy(camState.offsetDir).multiplyScalar(viewDist).add(targetPos);
+    camera.position.lerpVectors(camState.fromPos, _vTmp, t);
+    controls.target.lerpVectors(camState.fromTarget, targetPos, t);
+    if (camState.flyT >= 1) camState.flying = false;
+    controls.update();
+  } else {
+    // sledovanie: posunieme kameru aj cieľ o pohyb telesa od minulého snímku
+    _vTmp.copy(targetPos).sub(controls.target);
+    controls.target.add(_vTmp);
+    camera.position.add(_vTmp);
+    controls.update();
+  }
+}
+
+/* =========================================================
+   9. UI — panel, tooltip, info karta, klávesy, FPS
+   ========================================================= */
+const ui = {
+  panel: document.getElementById('panel'),
+  simDate: document.getElementById('simDate'),
+  speedSlider: document.getElementById('speedSlider'),
+  speedVal: document.getElementById('speedVal'),
+  distSlider: document.getElementById('distSlider'),
+  distVal: document.getElementById('distVal'),
+  sizeSlider: document.getElementById('sizeSlider'),
+  sizeVal: document.getElementById('sizeVal'),
+  orbitsChk: document.getElementById('orbitsChk'),
+  labelsChk: document.getElementById('labelsChk'),
+  planetList: document.getElementById('planetList'),
+  tooltip: document.getElementById('tooltip'),
+  fpsVal: document.getElementById('fpsVal'),
+  infoCard: document.getElementById('infoCard'),
+  uiToggle: document.getElementById('uiToggle')
+};
+
+const sim = {
+  millis: Date.now(),          // simulovaný čas [ms od epochy]
+  speed: Math.pow(10, parseFloat(ui.speedSlider.value)),
+  showOrbits: true,
+  showLabels: true
+};
+const MAX_SIM_MS = 8.6e15;     // limit JS Date (~rok 275 000)
+
+function fmtSpeed(s) {
+  if (s >= 1e6) return '×' + (s / 1e6).toFixed(s < 1e7 ? 1 : 0) + 'M';
+  if (s >= 1e3) return '×' + (s / 1e3).toFixed(s < 1e4 ? 1 : 0) + 'k';
+  return '×' + (s < 10 ? s.toFixed(1) : Math.round(s));
+}
+function scaleLabel(v) { return v < 0.25 ? 'realistic' : v < 0.7 ? 'balanced' : 'cinematic'; }
+
+function updateSpeedUI() { ui.speedVal.textContent = fmtSpeed(sim.speed); }
+updateSpeedUI();
+ui.distVal.textContent = scaleLabel(scaleState.distMix);
+ui.sizeVal.textContent = scaleLabel(scaleState.sizeMix);
+
+ui.speedSlider.addEventListener('input', () => {
+  sim.speed = Math.pow(10, parseFloat(ui.speedSlider.value));
+  updateSpeedUI();
+});
+ui.distSlider.addEventListener('input', () => {
+  scaleState.distMix = parseFloat(ui.distSlider.value);
+  ui.distVal.textContent = scaleLabel(scaleState.distMix);
+  refreshOrbitGeometry();
+});
+ui.sizeSlider.addEventListener('input', () => {
+  scaleState.sizeMix = parseFloat(ui.sizeSlider.value);
+  ui.sizeVal.textContent = scaleLabel(scaleState.sizeMix);
+  refreshBodySizes();
+  refreshOrbitGeometry();
+});
+ui.orbitsChk.addEventListener('change', () => { sim.showOrbits = ui.orbitsChk.checked; });
+ui.labelsChk.addEventListener('change', () => { sim.showLabels = ui.labelsChk.checked; });
+
+// Zoznam telies — kliknutie spustí prelet
+bodies.forEach(body => {
+  const btn = document.createElement('button');
+  btn.innerHTML = `<span class="dot" style="background:${body.data.listCol}"></span>${body.data.name}`;
+  btn.addEventListener('click', () => flyTo(body));
+  ui.planetList.appendChild(btn);
+});
+
+// Info karta
+function showInfoCard(body) {
+  const d = body.data;
+  document.getElementById('infoName').textContent = d.name;
+  document.getElementById('infoType').textContent =
+    body.isSun ? 'G-type star' : d.parent ? 'Natural satellite' :
+    d.type === 'gas' ? (d.a > 15 ? 'Ice giant' : 'Gas giant') : 'Terrestrial planet';
+  document.getElementById('infoDiam').textContent = (d.radiusKm * 2).toLocaleString('en-US') + ' km';
+  document.getElementById('infoPeriod').textContent =
+    body.isSun ? '—' : d.period < 1000 ? d.period.toFixed(1) + ' days' : (d.period / 365.25).toFixed(1) + ' years';
+  const rotH = Math.abs(d.rotH);
+  document.getElementById('infoDay').textContent =
+    (rotH < 48 ? rotH.toFixed(1) + ' hours' : (rotH / 24).toFixed(1) + ' days') + (d.rotH < 0 ? ' (retrograde)' : '');
+  document.getElementById('infoTilt').textContent = (d.tilt ?? 0).toFixed(1) + '°';
+  document.getElementById('infoFact').textContent = d.fact;
+  ui.infoCard.style.display = 'block';
+}
+document.getElementById('infoClose').addEventListener('click', () => { ui.infoCard.style.display = 'none'; });
+
+// Skrytie / zobrazenie UI
+function toggleUI() { document.body.classList.toggle('uiHidden'); }
+ui.uiToggle.addEventListener('click', toggleUI);
+
+// Klávesové skratky
+const KEY_BODIES = ['Sun', 'Mercury', 'Venus', 'Earth', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune'];
+addEventListener('keydown', (e) => {
+  if (e.key >= '1' && e.key <= '9') {
+    const b = bodyByName[KEY_BODIES[parseInt(e.key) - 1]];
+    if (b) flyTo(b);
+  } else if (e.key === '0') {
+    flyTo(moonBody);
+  } else if (e.key === '+' || e.key === '=') {
+    ui.speedSlider.value = Math.min(7, parseFloat(ui.speedSlider.value) + 0.5);
+    ui.speedSlider.dispatchEvent(new Event('input'));
+  } else if (e.key === '-' || e.key === '_') {
+    ui.speedSlider.value = Math.max(0, parseFloat(ui.speedSlider.value) - 0.5);
+    ui.speedSlider.dispatchEvent(new Event('input'));
+  } else if (e.key === 'l' || e.key === 'L') {
+    ui.labelsChk.checked = !ui.labelsChk.checked;
+    ui.labelsChk.dispatchEvent(new Event('change'));
+  } else if (e.key === 'o' || e.key === 'O') {
+    ui.orbitsChk.checked = !ui.orbitsChk.checked;
+    ui.orbitsChk.dispatchEvent(new Event('change'));
+  } else if (e.key === 'h' || e.key === 'H') {
+    toggleUI();
+  } else if (e.key === 'Escape') {
+    clearFocus();
+    ui.infoCard.style.display = 'none';
+  }
+});
+
+// Raycasting: hover (tooltip + zvýraznenie), klik (info karta), dvojklik (prelet)
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+let hovered = null;
+let downXY = null;
+
+function pickBody(clientX, clientY) {
+  pointer.set((clientX / innerWidth) * 2 - 1, -(clientY / innerHeight) * 2 + 1);
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects(pickMeshes, false);
+  return hits.length ? hits[0].object.userData.body : null;
+}
+
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'touch') return;
+  const body = pickBody(e.clientX, e.clientY);
+  if (hovered && hovered !== body) hovered.mat.uniforms.uHi.value = 0;
+  hovered = body;
+  if (body) {
+    body.mat.uniforms.uHi.value = body.isSun ? 0.0 : 1.0;
+    ui.tooltip.style.display = 'block';
+    ui.tooltip.style.left = (e.clientX + 16) + 'px';
+    ui.tooltip.style.top = (e.clientY + 14) + 'px';
+    ui.tooltip.innerHTML = body.data.name + '<span>click = info · 2×click = fly</span>';
+    renderer.domElement.style.cursor = 'pointer';
+  } else {
+    ui.tooltip.style.display = 'none';
+    renderer.domElement.style.cursor = 'grab';
+  }
+});
+renderer.domElement.addEventListener('pointerdown', (e) => { downXY = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener('pointerup', (e) => {
+  // klik rozlíšime od ťahania kamerou podľa posunu kurzora
+  if (!downXY) return;
+  const moved = Math.hypot(e.clientX - downXY[0], e.clientY - downXY[1]);
+  downXY = null;
+  if (moved > 6) return;
+  const body = pickBody(e.clientX, e.clientY);
+  if (body) showInfoCard(body);
+});
+renderer.domElement.addEventListener('dblclick', (e) => {
+  const body = pickBody(e.clientX, e.clientY);
+  if (body) flyTo(body);
+});
+
+// Zmena veľkosti okna + strop DPR
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+});
+
+/* =========================================================
+   10. ANIMAČNÁ SLUČKA
+   ========================================================= */
+const clock = new THREE.Clock();
+let fpsFrames = 0, fpsTime = 0;
+const dateFmt = new Intl.DateTimeFormat('en-GB', {
+  year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'UTC'
+});
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.1);
+  const elapsed = clock.elapsedTime;
+
+  // posun simulovaného času
+  sim.millis = Math.min(sim.millis + dt * 1000 * sim.speed, MAX_SIM_MS);
+  const days = (sim.millis - J2000_MS) / 86400000;
+
+  // FPS počítadlo
+  fpsFrames++; fpsTime += dt;
+  if (fpsTime >= 0.5) {
+    ui.fpsVal.textContent = Math.round(fpsFrames / fpsTime);
+    fpsFrames = 0; fpsTime = 0;
+  }
+  ui.simDate.textContent = dateFmt.format(new Date(sim.millis)) + ' UTC';
+
+  const camDist = camera.position.length();
+  const systemR = sceneDist(30.1);
+
+  // polohy, rotácie a popisky telies
+  bodies.forEach(body => {
+    const d = body.data;
+    bodyScenePos(body, days, body.anchor.position);
+    if (d.rotH) body.spinG.rotation.y = (2 * Math.PI * days * 24 / d.rotH) % (2 * Math.PI);
+    if (body.mat.uniforms.uTime) body.mat.uniforms.uTime.value = elapsed;
+    if (body.mat.uniforms.uSunPos) body.mat.uniforms.uSunPos.value.set(0, 0, 0);
+
+    // popisok: konštantná veľkosť na obrazovke, mizne pri priblížení aj veľkej diaľke
+    const dCam = camera.position.distanceTo(body.anchor.position);
+    const s = dCam * 0.052;
+    body.label.scale.set(s * 1.9, s * 0.475, 1);
+    body.label.position.y = body.radius * 1.1;
+    const near = THREE.MathUtils.smoothstep(dCam, body.radius * 2.5, body.radius * 7);
+    const far = 1 - THREE.MathUtils.smoothstep(dCam, systemR * 1.6, systemR * 3.2);
+    body.label.material.opacity = sim.showLabels ? near * far * 0.92 : 0;
+    body.label.visible = sim.showLabels && body.label.material.opacity > 0.01;
+
+    // orbitálna čiara: opacita podľa vzdialenosti kamery
+    if (body.orbitLine) {
+      const orbR = d.parent ? body.anchor.position.distanceTo(bodyByName[d.parent].anchor.position) : sceneDist(d.a);
+      const fade = THREE.MathUtils.clamp((orbR * 7) / Math.max(camDist, 1), 0.12, 1);
+      body.orbitLine.material.opacity = 0.3 * fade;
+      body.orbitLine.visible = sim.showOrbits;
+    }
+  });
+
+  // orbita Mesiaca sleduje Zem
+  moonOrbitFollower.position.copy(bodyByName['Earth'].anchor.position);
+
+  // žiara Slnka mierne pulzuje
+  sunGlow.material.opacity = 0.75 + Math.sin(elapsed * 1.7) * 0.06;
+  sun.mesh.material.uniforms.uTime.value = elapsed;
+
+  updateAsteroids(days);
+  updateCamera(dt);
+
+  grainPass.uniforms.uTime.value = elapsed;
+  composer.render();
+}
+
+refreshBodySizes();
+animate();
+</script>
+</body>
+</html>
